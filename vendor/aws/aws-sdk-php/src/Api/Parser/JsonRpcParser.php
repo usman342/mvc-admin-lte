@@ -63,13 +63,18 @@ class JsonRpcParser extends AbstractParser
             }
         }
 
-        $result = $this->parseMemberFromStream(
-                $response->getBody(),
-                $operation->getOutput(),
-                $response
-            );
+        $body = $response->getBody();
+        if ($body->isSeekable()) {
+            $body->rewind();
+        }
 
-        return new Result(is_null($result) ? [] : $result);
+        $result = $this->parseMemberFromStream(
+            $body,
+            $operation->getOutput(),
+            $response
+        );
+
+        return new Result($result ?? []);
     }
 
     public function parseMemberFromStream(

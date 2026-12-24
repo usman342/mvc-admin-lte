@@ -30,10 +30,7 @@ class ResultPaginator implements \Iterator
     private $requestCount = 0;
 
     /**
-     * @param AwsClientInterface $client
      * @param string             $operation
-     * @param array              $args
-     * @param array              $config
      */
     public function __construct(
         AwsClientInterface $client,
@@ -74,10 +71,21 @@ class ResultPaginator implements \Iterator
     {
         return Promise\Coroutine::of(function () use ($handleResult) {
             $nextToken = null;
+            $tokenKey = $this->config['output_token'] === 'nextForwardToken'
+                ? $this->config['input_token']
+                : null;
             do {
                 $command = $this->createNextCommand($this->args, $nextToken);
                 $result = (yield $this->client->executeAsync($command));
                 $nextToken = $this->determineNextToken($result);
+
+                // A repeated forward token marks the end of the stream.
+                if ($tokenKey !== null && isset($nextToken[$tokenKey])
+                    && $nextToken[$tokenKey] === $command[$tokenKey]
+                ) {
+                    $nextToken = null;
+                }
+
                 $retVal = $handleResult($result);
                 if ($retVal !== null) {
                     yield Promise\Create::promiseFor($retVal);
@@ -97,7 +105,7 @@ class ResultPaginator implements \Iterator
     public function search($expression)
     {
         // Apply JMESPath expression on each result, but as a flat sequence.
-        return flatmap($this, function (Result $result) use ($expression) {
+        return flatmap($this, function (Result $result) use ($expression): array {
             return (array) $result->search($expression);
         });
     }

@@ -116,6 +116,16 @@ class HandlerList implements \Countable
     }
 
     /**
+     * Checks if a middleware exists. The middleware
+     * should have been added with a name in order to
+     * use this method.
+     */
+    public function hasMiddleware(string $name): bool
+    {
+        return isset($this->named[$name]);
+    }
+
+    /**
      * Append a middleware to the init step.
      *
      * @param callable $middleware Middleware function to add.
@@ -320,11 +330,6 @@ class HandlerList implements \Countable
 
     /**
      * Splices a function into the middleware list at a specific position.
-     *
-     * @param          $findName
-     * @param          $withName
-     * @param callable $middleware
-     * @param          $before
      */
     private function splice($findName, $withName, callable $middleware, $before)
     {
@@ -370,7 +375,7 @@ class HandlerList implements \Countable
             return "callable(['{$ele}', '{$fn[1]}'])";
         }
 
-        return 'callable(' . spl_object_hash($fn) . ')';
+        return 'callable(' . spl_object_id($fn) . ')';
     }
 
     /**
@@ -410,7 +415,7 @@ class HandlerList implements \Countable
         $this->steps[$step] = array_values(
             array_filter(
                 $this->steps[$step],
-                function ($tuple) use ($name) {
+                function ($tuple) use ($name): bool {
                     return $tuple[1] !== $name;
                 }
             )

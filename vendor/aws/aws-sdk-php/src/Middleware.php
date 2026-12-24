@@ -6,10 +6,12 @@ use Aws\Api\Validator;
 use Aws\Credentials\CredentialsInterface;
 use Aws\EndpointV2\EndpointProviderV2;
 use Aws\Exception\AwsException;
+use Aws\Signature\DpopSignature;
 use Aws\Signature\S3ExpressSignature;
 use Aws\Token\TokenAuthorization;
 use Aws\Token\TokenInterface;
 use GuzzleHttp\Promise;
+use GuzzleHttp\Promise\PromiseInterface;
 use GuzzleHttp\Psr7;
 use GuzzleHttp\Psr7\LazyOpenStream;
 use Psr\Http\Message\RequestInterface;
@@ -20,7 +22,6 @@ final class Middleware
      * Middleware used to allow a command parameter (e.g., "SourceFile") to
      * be used to specify the source of data for an upload operation.
      *
-     * @param Service $api
      * @param string  $bodyParameter
      * @param string  $sourceParameter
      *
@@ -35,7 +36,7 @@ final class Middleware
             $api,
             $bodyParameter,
             $sourceParameter
-        ) {
+        ): \Closure {
             return function (
                 CommandInterface $command,
                 ?RequestInterface $request = null)
@@ -51,8 +52,28 @@ final class Middleware
                 if ($source !== null
                     && $operation->getInput()->hasMember($bodyParameter)
                 ) {
-                    $command[$bodyParameter] = new LazyOpenStream($source, 'r');
+                    $lazyOpenStream = new LazyOpenStream($source, 'r');
+                    $command[$bodyParameter] = $lazyOpenStream;
                     unset($command[$sourceParameter]);
+
+                    $next = $handler($command, $request);
+                    // To avoid failures in some tests cases
+                    if ($next !== null && method_exists($next, 'then')) {
+                        return $next->then(
+                            function ($result) use ($lazyOpenStream) {
+                                // To make sure the resource is closed.
+                                $lazyOpenStream->close();
+
+                                return $result;
+                            }
+                        )->otherwise(function (\Throwable $e) use ($lazyOpenStream): void {
+                            $lazyOpenStream->close();
+
+                            throw $e;
+                        });
+                    }
+
+                    return $next;
                 }
 
                 return $handler($command, $request);
@@ -70,17 +91,17 @@ final class Middleware
     public static function validation(Service $api, ?Validator $validator = null)
     {
         $validator = $validator ?: new Validator();
-        return function (callable $handler) use ($api, $validator) {
+        if ($api->isModifiedModel()) {
+            $api = new Service(
+                $api->getDefinition(),
+                $api->getProvider()
+            );
+        }
+        return function (callable $handler) use ($api, $validator): \Closure {
             return function (
                 CommandInterface $command,
                 ?RequestInterface $request = null
             ) use ($api, $validator, $handler) {
-                if ($api->isModifiedModel()) {
-                    $api = new Service(
-                        $api->getDefinition(),
-                        $api->getProvider()
-                    );
-                }
                 $operation = $api->getOperation($command->getName());
                 $validator->validate(
                     $command->getName(),
@@ -103,7 +124,7 @@ final class Middleware
      */
     public static function requestBuilder($serializer)
     {
-        return function (callable $handler) use ($serializer) {
+        return function (callable $handler) use ($serializer): \Closure {
             return function (CommandInterface $command, $endpoint = null) use ($serializer, $handler) {
                 return $handler($command, $serializer($command, $endpoint));
             };
@@ -122,47 +143,56 @@ final class Middleware
      *
      * @return callable
      */
-    public static function signer(callable $credProvider, callable $signatureFunction, $tokenProvider = null, $config = [])
-    {
-        return function (callable $handler) use ($signatureFunction, $credProvider, $tokenProvider, $config) {
+    public static function signer(
+        callable $credProvider,
+        callable $signatureFunction,
+        $tokenProvider = null,
+        $config = []
+    ) {
+        return function (callable $handler) use ($signatureFunction, $credProvider, $tokenProvider, $config): \Closure {
             return function (
                 CommandInterface $command,
                 RequestInterface $request
             ) use ($handler, $signatureFunction, $credProvider, $tokenProvider, $config) {
                 $signer = $signatureFunction($command);
+
+                // Token authorization path
                 if ($signer instanceof TokenAuthorization) {
-                    return $tokenProvider()->then(
-                        function (TokenInterface $token)
-                        use ($handler, $command, $signer, $request) {
-                            return $handler(
-                                $command,
-                                $signer->authorizeRequest($request, $token)
-                            );
-                        }
-                    );
+                    return $tokenProvider()->then(function (TokenInterface $token) use ($handler, $command, $signer, $request) {
+                        $command->getMetricsBuilder()->identifyMetricByValueAndAppend('token', $token);
+                        return $handler($command, $signer->authorizeRequest($request, $token));
+                    });
                 }
 
-                if ($signer instanceof S3ExpressSignature) {
-                    $credentialPromise = $config['s3_express_identity_provider']($command);
-                } else {
-                    $credentialPromise = $credProvider();
-                }
-
-                return $credentialPromise->then(
-                    function (CredentialsInterface $creds)
-                    use ($handler, $command, $signer, $request) {
-                        // Capture credentials metric
-                        $command->getMetricsBuilder()->identifyMetricByValueAndAppend(
-                            'credentials',
-                            $creds
-                        );
-
-                        return $handler(
-                            $command,
-                            $signer->signRequest($request, $creds)
+                // DPoP path
+                if ($signer instanceof DpopSignature) {
+                    if (empty($key = $command['dpopKey'])
+                        || !($key instanceof \OpenSSLAsymmetricKey)
+                    ) {
+                        throw new \RuntimeException(
+                            'A valid DPoP key must be present for DPoP signatures'
                         );
                     }
-                );
+
+                    return $handler($command, $signer->signRequest($request, $key));
+                }
+
+                // Credential signing path
+                $credentialPromise = ($signer instanceof S3ExpressSignature)
+                    ? $config['s3_express_identity_provider'](
+                        $command,
+                        $credProvider()->wait()
+                    )
+                    : $credProvider();
+
+                return $credentialPromise->then(function (CredentialsInterface $creds) use ($handler,
+                    $command,
+                    $signer,
+                    $request
+                ) {
+                    $command->getMetricsBuilder()->identifyMetricByValueAndAppend('credentials', $creds);
+                    return $handler($command, $signer->signRequest($request, $creds));
+                });
             };
         };
     }
@@ -181,7 +211,7 @@ final class Middleware
      */
     public static function tap(callable $fn)
     {
-        return function (callable $handler) use ($fn) {
+        return function (callable $handler) use ($fn): \Closure {
             return function (
                 CommandInterface $command,
                 ?RequestInterface $request = null
@@ -217,7 +247,7 @@ final class Middleware
         $decider = $decider ?: RetryMiddleware::createDefaultDecider();
         $delay = $delay ?: [RetryMiddleware::class, 'exponentialDelay'];
 
-        return function (callable $handler) use ($decider, $delay, $stats) {
+        return function (callable $handler) use ($decider, $delay, $stats): RetryMiddleware {
             return new RetryMiddleware($decider, $delay, $handler, $stats);
         };
     }
@@ -232,13 +262,13 @@ final class Middleware
      */
     public static function invocationId()
     {
-        return function (callable $handler) {
+        return function (callable $handler): \Closure {
             return function (
                 CommandInterface $command,
                 RequestInterface $request
             ) use ($handler){
                 return $handler($command, $request->withHeader(
-                    'aws-sdk-invocation-id',
+                    'amz-sdk-invocation-id',
                     md5(uniqid(gethostname(), true))
                 ));
             };
@@ -256,7 +286,7 @@ final class Middleware
      */
     public static function contentType(array $operations)
     {
-        return function (callable $handler) use ($operations) {
+        return function (callable $handler) use ($operations): \Closure {
             return function (
                 CommandInterface $command,
                 ?RequestInterface $request = null
@@ -286,7 +316,7 @@ final class Middleware
      */
     public static function recursionDetection()
     {
-        return function (callable $handler) {
+        return function (callable $handler): \Closure {
             return function (
                 CommandInterface $command,
                 RequestInterface $request
@@ -325,7 +355,7 @@ final class Middleware
      */
     public static function history(History $history)
     {
-        return function (callable $handler) use ($history) {
+        return function (callable $handler) use ($history): \Closure {
             return function (
                 CommandInterface $command,
                 ?RequestInterface $request = null
@@ -337,7 +367,7 @@ final class Middleware
                             $history->finish($ticket, $result);
                             return $result;
                         },
-                        function ($reason) use ($history, $ticket) {
+                        function ($reason) use ($history, $ticket): PromiseInterface {
                             $history->finish($ticket, $reason);
                             return Promise\Create::rejectionFor($reason);
                         }
@@ -357,8 +387,8 @@ final class Middleware
      */
     public static function mapRequest(callable $f)
     {
-        return function (callable $handler) use ($f) {
-            return function (
+        return static function (callable $handler) use ($f): \Closure {
+            return static function (
                 CommandInterface $command,
                 ?RequestInterface $request = null
             ) use ($handler, $f) {
@@ -378,7 +408,7 @@ final class Middleware
      */
     public static function mapCommand(callable $f)
     {
-        return function (callable $handler) use ($f) {
+        return function (callable $handler) use ($f): \Closure {
             return function (
                 CommandInterface $command,
                 ?RequestInterface $request = null
@@ -398,7 +428,7 @@ final class Middleware
      */
     public static function mapResult(callable $f)
     {
-        return function (callable $handler) use ($f) {
+        return function (callable $handler) use ($f): \Closure {
             return function (
                 CommandInterface $command,
                 ?RequestInterface $request = null
@@ -410,7 +440,7 @@ final class Middleware
 
     public static function timer()
     {
-        return function (callable $handler) {
+        return function (callable $handler): \Closure {
             return function (
                 CommandInterface $command,
                 ?RequestInterface $request = null
@@ -418,7 +448,7 @@ final class Middleware
                 $start = microtime(true);
                 return $handler($command, $request)
                     ->then(
-                        function (ResultInterface $res) use ($start) {
+                        function (ResultInterface $res) use ($start): ResultInterface {
                             if (!isset($res['@metadata'])) {
                                 $res['@metadata'] = [];
                             }
@@ -431,7 +461,7 @@ final class Middleware
 
                             return $res;
                         },
-                        function ($err) use ($start) {
+                        function ($err) use ($start): PromiseInterface {
                             if ($err instanceof AwsException) {
                                 $err->setTransferInfo([
                                     'total_time' => microtime(true) - $start,

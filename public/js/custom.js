@@ -1,10 +1,14 @@
 $(function () {
   //Initialize Select2 Elements
-  $('.select2').select2();
-  //Initialize Select2 Elements
-  $('.select2bs4').select2({
-    theme: 'bootstrap4'
-  });
+  $('.select2, .select2bs4').select2();
+
+  // Themed scrollbar for the sidebar menu (not on phones, where it gets in the way)
+  const sidebarWrapper = document.querySelector('.sidebar-wrapper');
+  if (sidebarWrapper && window.innerWidth >= 992) {
+    OverlayScrollbarsGlobal.OverlayScrollbars(sidebarWrapper, {
+      scrollbars: { theme: 'os-theme-light', autoHide: 'leave', clickScroll: true }
+    });
+  }
 
   // Restricts input for the set of matched elements to the given inputFilter function.
   (function ($) {

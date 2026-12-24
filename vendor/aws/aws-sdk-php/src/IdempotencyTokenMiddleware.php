@@ -11,8 +11,10 @@ class IdempotencyTokenMiddleware
 {
     /** @var Service */
     private $service;
+
     /** @var string */
     private $bytesGenerator;
+
     /** @var callable */
     private $nextHandler;
 
@@ -23,15 +25,12 @@ class IdempotencyTokenMiddleware
      * One of following functions needs to be available
      * in order to generate random bytes used for UUID
      * (SDK will attempt to utilize function in following order):
-     *  - random_bytes (requires PHP 7.0 or above) 
+     *  - random_bytes (requires PHP 7.0 or above)
      *  - openssl_random_pseudo_bytes (requires 'openssl' module enabled)
      *  - mcrypt_create_iv (requires 'mcrypt' module enabled)
      *
      * You may also supply a custom bytes generator as an optional second
      * parameter.
-     *
-     * @param \Aws\Api\Service $service
-     * @param callable|null $bytesGenerator
      *
      * @return callable
      */
@@ -39,7 +38,7 @@ class IdempotencyTokenMiddleware
         Service $service,
         ?callable $bytesGenerator = null
     ) {
-        return function (callable $handler) use ($service, $bytesGenerator) {
+        return function (callable $handler) use ($service, $bytesGenerator): self {
             return new self($handler, $service, $bytesGenerator);
         };
     }

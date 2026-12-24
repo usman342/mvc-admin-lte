@@ -199,7 +199,7 @@ class StreamWrapper
         }
 
         $this->clearCacheKey("{$this->protocol}://{$params['Bucket']}/{$params['Key']}");
-        return $this->boolCall(function () use ($params) {
+        return $this->boolCall(function () use ($params): bool {
             return (bool) $this->getClient()->putObject($params);
         });
     }
@@ -213,7 +213,7 @@ class StreamWrapper
     {
         return !$this->body->isSeekable()
             ? false
-            : $this->boolCall(function () use ($offset, $whence) {
+            : $this->boolCall(function () use ($offset, $whence): bool {
                 $this->body->seek($offset, $whence);
                 return true;
             });
@@ -233,7 +233,7 @@ class StreamWrapper
     {
         $this->initProtocol($path);
 
-        return $this->boolCall(function () use ($path) {
+        return $this->boolCall(function () use ($path): bool {
             $this->clearCacheKey($path);
             $this->getClient()->deleteObject($this->withPath($path));
             return true;
@@ -259,7 +259,7 @@ class StreamWrapper
         $this->initProtocol($path);
 
         // Some paths come through as S3:// for some reason.
-        $split = explode('://', $path);
+        $split = explode('://', $path, 2);
         $path = strtolower($split[0]) . '://' . $split[1];
 
         // Check if this path is in the url_stat cache
@@ -278,8 +278,6 @@ class StreamWrapper
 
     /**
      * Parse the protocol out of the given path.
-     *
-     * @param $path
      */
     private function initProtocol($path)
     {
@@ -401,7 +399,7 @@ class StreamWrapper
      *
      * @param string $path    The path to the directory
      *                        (e.g. "s3://dir[</prefix>]")
-     * @param string $options Unused option variable
+     * @param int    $options Unused option variable
      *
      * @return bool true on success
      * @see http://www.php.net/manual/en/function.opendir.php
@@ -436,12 +434,12 @@ class StreamWrapper
         // that if a filter function is provided that it passes the filter.
         $this->objectIterator = \Aws\flatmap(
             $this->getClient()->getPaginator('ListObjects', $op),
-            function (Result $result) use ($filterFn) {
+            function (Result $result) use ($filterFn): array {
                 $contentsAndPrefixes = $result->search('[Contents[], CommonPrefixes[]][]');
                 // Filter out dir place holder keys and use the filter fn.
                 return array_filter(
                     $contentsAndPrefixes,
-                    function ($key) use ($filterFn) {
+                    function ($key) use ($filterFn): bool {
                         return (!$filterFn || call_user_func($filterFn, $key))
                             && (!isset($key['Key']) || substr($key['Key'], -1, 1) !== '/');
                     }
@@ -472,7 +470,7 @@ class StreamWrapper
      */
     public function dir_rewinddir()
     {
-        return $this->boolCall(function() {
+        return $this->boolCall(function (): bool {
             $this->objectIterator = null;
             $this->dir_opendir($this->openedPath, null);
             return true;
@@ -555,7 +553,16 @@ class StreamWrapper
                 . 'supports copying objects');
         }
 
-        return $this->boolCall(function () use ($partsFrom, $partsTo) {
+        // Copying an object onto itself and then deleting the source would
+        // delete the only copy of the object
+        if ($partsFrom['Bucket'] === $partsTo['Bucket']
+            && $partsFrom['Key'] === $partsTo['Key']
+        ) {
+            return $this->triggerError('The source and destination of a '
+                . 'rename must be different objects');
+        }
+
+        return $this->boolCall(function () use ($partsFrom, $partsTo): bool {
             $options = $this->getOptions(true);
             // Copy the object and allow overriding default parameters if
             // desired, but by default copy metadata
@@ -564,7 +571,7 @@ class StreamWrapper
                 $partsFrom['Key'],
                 $partsTo['Bucket'],
                 $partsTo['Key'],
-                isset($options['acl']) ? $options['acl'] : 'private',
+                $options['acl'] ?? 'private',
                 $options
             );
             // Delete the original object
@@ -577,6 +584,30 @@ class StreamWrapper
     }
 
     public function stream_cast($cast_as)
+    {
+        return false;
+    }
+
+    public function stream_set_option($option, $arg1, $arg2)
+    {
+        return false;
+    }
+
+    public function stream_metadata($path, $option, $value)
+    {
+        return false;
+    }
+
+    public function stream_lock($operation)
+    {
+        trigger_error(
+            'stream_lock() is not supported by the Amazon S3 stream wrapper',
+            E_USER_WARNING
+        );
+        return false;
+    }
+
+    public function stream_truncate($new_size)
     {
         return false;
     }
@@ -629,15 +660,11 @@ class StreamWrapper
             $options = [];
         } else {
             $options = stream_context_get_options($this->context);
-            $options = isset($options[$this->protocol])
-                ? $options[$this->protocol]
-                : [];
+            $options = $options[$this->protocol] ?? [];
         }
 
         $default = stream_context_get_options(stream_context_get_default());
-        $default = isset($default[$this->protocol])
-            ? $default[$this->protocol]
-            : [];
+        $default = $default[$this->protocol] ?? [];
         $result = $this->params + $options + $default;
 
         if ($removeContextData) {
@@ -658,7 +685,7 @@ class StreamWrapper
     {
         $options = $this->getOptions();
 
-        return isset($options[$name]) ? $options[$name] : null;
+        return $options[$name] ?? null;
     }
 
     /**
@@ -679,13 +706,13 @@ class StreamWrapper
     private function getBucketKey($path)
     {
         // Remove the protocol
-        $parts = explode('://', $path);
+        $parts = explode('://', $path, 2);
         // Get the bucket, key
         $parts = explode('/', $parts[1], 2);
 
         return [
             'Bucket' => $parts[0],
-            'Key'    => isset($parts[1]) ? $parts[1] : null
+            'Key'    => $parts[1] ?? null
         ];
     }
 
@@ -818,7 +845,7 @@ class StreamWrapper
         }
 
         unset($params['ACL']);
-        return $this->boolCall(function () use ($params, $path) {
+        return $this->boolCall(function () use ($params, $path): bool {
             $this->getClient()->createBucket($params);
             $this->clearCacheKey($path);
             return true;
@@ -849,7 +876,7 @@ class StreamWrapper
             return $this->triggerError("Subfolder already exists: {$path}");
         }
 
-        return $this->boolCall(function () use ($params, $path) {
+        return $this->boolCall(function () use ($params, $path): bool {
             $this->getClient()->putObject($params);
             $this->clearCacheKey($path);
             return true;
@@ -930,7 +957,6 @@ class StreamWrapper
      * Invokes a callable and triggers an error if an exception occurs while
      * calling the function.
      *
-     * @param callable $fn
      * @param int      $flags
      *
      * @return bool

@@ -1,3 +1,57 @@
 .select2-container .select2-selection--single {
    height: 38px;
 }
+
+/* Date range picker: it has no dark style of its own */
+[data-bs-theme="dark"] .daterangepicker,
+[data-bs-theme="dark"] .daterangepicker .calendar-table,
+[data-bs-theme="dark"] .daterangepicker td.off,
+[data-bs-theme="dark"] .daterangepicker td.off.in-range,
+[data-bs-theme="dark"] .daterangepicker td.off.start-date,
+[data-bs-theme="dark"] .daterangepicker td.off.end-date {
+   background-color: var(--bs-body-bg);
+}
+[data-bs-theme="dark"] .daterangepicker {
+   border-color: var(--bs-border-color);
+}
+[data-bs-theme="dark"] .daterangepicker .calendar-table {
+   border-color: transparent;
+}
+[data-bs-theme="dark"] .daterangepicker::before {
+   border-bottom-color: var(--bs-border-color);
+}
+[data-bs-theme="dark"] .daterangepicker::after {
+   border-bottom-color: var(--bs-body-bg);
+}
+[data-bs-theme="dark"] .daterangepicker.drop-up::before {
+   border-top-color: var(--bs-border-color);
+}
+[data-bs-theme="dark"] .daterangepicker.drop-up::after {
+   border-top-color: var(--bs-body-bg);
+}
+[data-bs-theme="dark"] .daterangepicker .calendar-table .next span,
+[data-bs-theme="dark"] .daterangepicker .calendar-table .prev span {
+   border-color: var(--bs-body-color);
+}
+[data-bs-theme="dark"] .daterangepicker td.available:hover,
+[data-bs-theme="dark"] .daterangepicker th.available:hover,
+[data-bs-theme="dark"] .daterangepicker .ranges li:hover {
+   background-color: var(--bs-tertiary-bg);
+}
+[data-bs-theme="dark"] .daterangepicker td.in-range:not(.off):not(.active) {
+   background-color: var(--bs-primary-bg-subtle);
+   color: var(--bs-body-color);
+}
+[data-bs-theme="dark"] .daterangepicker .drp-buttons {
+   border-top-color: var(--bs-border-color);
+}
+[data-bs-theme="dark"] .daterangepicker .calendar-time select {
+   background: var(--bs-tertiary-bg);
+   border-color: var(--bs-border-color);
+   color: var(--bs-body-color);
+}
+[data-bs-theme="dark"] .daterangepicker .ranges li.active,
+[data-bs-theme="dark"] .daterangepicker td.active,
+[data-bs-theme="dark"] .daterangepicker td.active:hover {
+   background-color: var(--bs-primary);
+}

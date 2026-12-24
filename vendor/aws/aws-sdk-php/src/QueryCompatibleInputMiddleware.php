@@ -17,7 +17,6 @@ use Closure;
  */
 class QueryCompatibleInputMiddleware
 {
-
     /** @var callable */
     private $nextHandler;
 
@@ -29,13 +28,10 @@ class QueryCompatibleInputMiddleware
 
     /**
      * Create a middleware wrapper function.
-     *
-     * @param Service $service
-     * @return Closure
      */
     public static function wrap(Service $service) : Closure
     {
-        return static function (callable $handler) use ($service) {
+        return static function (callable $handler) use ($service): self {
             return new self($handler, $service);
         };
     }
@@ -67,12 +63,6 @@ class QueryCompatibleInputMiddleware
     /**
      * Recurses a given input shape. if a given scalar input does not match its
      * modeled type, it is cast to its modeled type.
-     *
-     * @param $input
-     * @param $shape
-     * @param array $path
-     *
-     * @return void
      */
     private function processInput($input, $shape, array $path) : void
     {
@@ -91,13 +81,6 @@ class QueryCompatibleInputMiddleware
         }
     }
 
-    /**
-     * @param array $input
-     * @param StructureShape $shape
-     * @param array $path
-     *
-     * @return void
-     */
     private function processStructure(
         array $input,
         StructureShape $shape,
@@ -112,13 +95,6 @@ class QueryCompatibleInputMiddleware
         }
     }
 
-    /**
-     * @param array $input
-     * @param ListShape $shape
-     * @param array $path
-     *
-     * @return void
-     */
     private function processList(
         array $input,
         ListShape $shape,
@@ -131,13 +107,6 @@ class QueryCompatibleInputMiddleware
         }
     }
 
-    /**
-     * @param array $input
-     * @param MapShape $shape
-     * @param array $path
-     *
-     * @return void
-     */
     private function processMap(array $input, MapShape $shape, array $path) : void
     {
         foreach ($input as $param => $value) {
@@ -146,13 +115,6 @@ class QueryCompatibleInputMiddleware
         }
     }
 
-    /**
-     * @param $input
-     * @param Shape $shape
-     * @param array $path
-     *
-     * @return void
-     */
     private function processScalar($input, Shape $shape, array $path) : void
     {
         $expectedType = $shape->getType();
@@ -171,11 +133,6 @@ class QueryCompatibleInputMiddleware
 
     /**
      * Modifies command in place
-     *
-     * @param array $path
-     * @param $newValue
-     *
-     * @return void
      */
     private function changeValueAtPath(array $path, $newValue) : void
     {
@@ -190,12 +147,6 @@ class QueryCompatibleInputMiddleware
         $commandRef = $newValue;
     }
 
-    /**
-     * @param $value
-     * @param $type
-     *
-     * @return bool
-     */
     private function isModeledType($value, $type) : bool
     {
         switch ($type) {
@@ -212,9 +163,6 @@ class QueryCompatibleInputMiddleware
     }
 
     /**
-     * @param $value
-     * @param $type
-     *
      * @return float|int|mixed|string
      */
     private function castValue($value, $type)

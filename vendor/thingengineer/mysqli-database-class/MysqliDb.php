@@ -553,14 +553,9 @@ class MysqliDb
     public function rawAddPrefix($query){
         $query = str_replace(PHP_EOL, '', $query);
         $query = preg_replace('/\s+/', ' ', $query);
-	preg_match_all("/(from|into|update|join|describe) [\\'\\´\\`]?([a-zA-Z0-9_-]+)[\\'\\´\\`]?/i", $query, $matches);
-        list($from_table, $from, $table) = $matches;
+        $query = preg_replace("/(from|into|update|join|describe) [\\'\\´\\`]?([a-zA-Z0-9_-]+)[\\'\\´\\`]?/i", "\$1 `" . self::$prefix . "\$2`", $query);
 
-        // Check if there are matches
-        if (empty($table[0]))
-            return $query; 
-
-        return str_replace($table[0], self::$prefix.$table[0], $query);
+        return $query;
     }
 
     /**
@@ -847,7 +842,7 @@ class MysqliDb
      * @return bool|array Boolean indicating the insertion failed (false), else return id-array ([int])
      * @throws Exception
      */
-    public function insertMulti($tableName, array $multiInsertData, array $dataKeys = null)
+    public function insertMulti($tableName, array $multiInsertData,?array $dataKeys = null)
     {
         // only auto-commit our inserts, if no transaction is currently running
         $autoCommit = (isset($this->_transaction_in_progress) ? !$this->_transaction_in_progress : true);
@@ -939,6 +934,8 @@ class MysqliDb
 
     /**
      * Delete query. Call the "where" method first.
+     * For better error handling, we can make use of exceptions. 
+     * This will allow the caller to handle the error in a more specific way, including providing more specific error messages.
      *
      * @param string    $tableName   The name of the database table to work with.
      * @param int|array $numRows     Array to define SQL limit in format Array ($offset, $count)
@@ -950,8 +947,9 @@ class MysqliDb
     public function delete($tableName, $numRows = null)
     {
         if ($this->isSubQuery) {
-            return;
+            throw new Exception('Delete function cannot be used within a subquery context.');
         }
+        
 
         $table = self::$prefix . $tableName;
 
@@ -962,13 +960,17 @@ class MysqliDb
         }
 
         $stmt = $this->_buildQuery($numRows);
-        $stmt->execute();
+
+        // Error handling
+        if (!$stmt->execute()) {
+            throw new Exception('Failed to execute delete operation: ' . $this->_stmtError);
+        }
         $this->_stmtError = $stmt->error;
         $this->_stmtErrno = $stmt->errno;
         $this->count = $stmt->affected_rows;
         $this->reset();
 
-        return ($stmt->affected_rows > -1);	//	-1 indicates that the query returned an error
+        return ($stmt->affected_rows >= 0); // anything greater than -1 indicates success
     }
 
     /**
@@ -1427,7 +1429,7 @@ class MysqliDb
      */
     public function escape($str)
     {
-        return $this->mysqli()->real_escape_string($str);
+        return $str ? $this->mysqli()->real_escape_string($str) : $str;
     }
 
     /**
@@ -1695,7 +1697,7 @@ class MysqliDb
             if ($this->_mapKey) {
                 if (count($row) < 3 && $this->returnType == 'object') {
                     $res = new ArrayIterator($result);
-                    $res->seek($_res->count() - 1);
+                    $res->seek($res->count() - 1);
                     $results[$row[$this->_mapKey]] = $res->current();
                 }
                 else $results[$row[$this->_mapKey]] = count($row) > 2 ? $result : end($result);

@@ -8,6 +8,7 @@ use Aws\CommandInterface;
 use Aws\MetricsBuilder;
 use Closure;
 use GuzzleHttp\Promise\Promise;
+use Aws\EndpointV2\Ruleset\RulesetEndpoint;
 use function JmesPath\search;
 
 /**
@@ -47,13 +48,6 @@ class EndpointV2Middleware
 
     /**
      * Create a middleware wrapper function
-     *
-     * @param EndpointProviderV2 $endpointProvider
-     * @param Service $api
-     * @param array $args
-     * @param callable $credentialProvider
-     *
-     * @return Closure
      */
     public static function wrap(
         EndpointProviderV2 $endpointProvider,
@@ -62,17 +56,11 @@ class EndpointV2Middleware
         callable $credentialProvider
     ) : Closure
     {
-        return function (callable $handler) use ($endpointProvider, $api, $args, $credentialProvider) {
+        return function (callable $handler) use ($endpointProvider, $api, $args, $credentialProvider): self {
             return new self($handler, $endpointProvider, $api, $args, $credentialProvider);
         };
     }
 
-    /**
-     * @param callable $nextHandler
-     * @param EndpointProviderV2 $endpointProvider
-     * @param Service $api
-     * @param array $args
-     */
     public function __construct(
         callable $nextHandler,
         EndpointProviderV2 $endpointProvider,
@@ -89,8 +77,6 @@ class EndpointV2Middleware
     }
 
     /**
-     * @param CommandInterface $command
-     *
      * @return Promise
      */
     public function __invoke(CommandInterface $command)
@@ -99,10 +85,11 @@ class EndpointV2Middleware
         $operation = $this->api->getOperation($command->getName());
         $commandArgs = $command->toArray();
         $providerArgs = $this->resolveArgs($commandArgs, $operation);
-        if (!empty($providerArgs[self::ACCOUNT_ID_PARAM])) {
-            $command->getMetricsBuilder()->append(MetricsBuilder::RESOLVED_ACCOUNT_ID);
-        }
+
         $endpoint = $this->endpointProvider->resolveEndpoint($providerArgs);
+
+        $this->appendEndpointMetrics($providerArgs, $endpoint, $command);
+
         if (!empty($authSchemes = $endpoint->getProperty('authSchemes'))) {
             $this->applyAuthScheme(
                 $authSchemes,
@@ -116,15 +103,10 @@ class EndpointV2Middleware
     /**
      * Resolves client, context params, static context params and endpoint provider
      * arguments provided at the command level.
-     *
-     * @param array $commandArgs
-     * @param Operation $operation
-     *
-     * @return array
      */
     private function resolveArgs(array $commandArgs, Operation $operation): array
     {
-        $rulesetParams = $this->endpointProvider->getRuleset()->getParameters();
+        $rulesetParams = $this->endpointProvider->getActiveParameters();
 
         if (isset($rulesetParams[self::ACCOUNT_ID_PARAM])
             && isset($rulesetParams[self::ACCOUNT_ID_ENDPOINT_MODE_PARAM])) {
@@ -159,10 +141,6 @@ class EndpointV2Middleware
      * Compares Ruleset parameters against Command arguments
      * to create a mapping of arguments to pass into the
      * endpoint provider for endpoint resolution.
-     *
-     * @param array $rulesetParams
-     * @param array $commandArgs
-     * @return array
      */
     private function filterEndpointCommandArgs(
         array $rulesetParams,
@@ -199,10 +177,6 @@ class EndpointV2Middleware
 
     /**
      * Binds static context params to their corresponding values.
-     *
-     * @param $staticContextParams
-     *
-     * @return array
      */
     private function bindStaticContextParams($staticContextParams): array
     {
@@ -218,11 +192,6 @@ class EndpointV2Middleware
     /**
      * Binds context params to their corresponding values found in
      * command arguments.
-     *
-     * @param array $commandArgs
-     * @param array $contextParams
-     *
-     * @return array
      */
     private function bindContextParams(
         array $commandArgs,
@@ -244,10 +213,7 @@ class EndpointV2Middleware
      * Binds context params to their corresponding values found in
      * command arguments.
      *
-     * @param array $commandArgs
      * @param array $contextParams
-     *
-     * @return array
      */
     private function bindOperationContextParams(
         array $commandArgs,
@@ -269,11 +235,6 @@ class EndpointV2Middleware
 
     /**
      * Applies resolved auth schemes to the command object.
-     *
-     * @param $authSchemes
-     * @param $command
-     *
-     * @return void
      */
     private function applyAuthScheme(
         array $authSchemes,
@@ -298,10 +259,6 @@ class EndpointV2Middleware
     /**
      * Returns the first compatible auth scheme in an endpoint object's
      * auth schemes.
-     *
-     * @param array $authSchemes
-     *
-     * @return array
      */
     private function resolveAuthScheme(array $authSchemes): array
     {
@@ -332,9 +289,6 @@ class EndpointV2Middleware
     /**
      * Normalizes an auth scheme's name, signing region or signing region set
      * to the auth keys recognized by the SDK.
-     *
-     * @param array $authScheme
-     * @return array
      */
     private function normalizeAuthScheme(array $authScheme): array
     {
@@ -378,8 +332,6 @@ class EndpointV2Middleware
      * This method tries to resolve an `AccountId` parameter from a resolved identity.
      * We will just perform this operation if the parameter `AccountId` is part of the ruleset parameters and
      * `AccountIdEndpointMode` is not disabled, otherwise, we will ignore it.
-     *
-     * @return null|string
      */
     private function resolveAccountId(): ?string
     {
@@ -396,5 +348,30 @@ class EndpointV2Middleware
         $identity = $identityProviderFn()->wait();
 
         return $identity->getAccountId();
+    }
+
+    private function appendEndpointMetrics(
+        array $providerArgs,
+        RulesetEndpoint $endpoint,
+        CommandInterface $command
+    ): void
+    {
+        // Resolved AccountId Metric
+        if (!empty($providerArgs[self::ACCOUNT_ID_PARAM])) {
+            $command->getMetricsBuilder()->append(MetricsBuilder::RESOLVED_ACCOUNT_ID);
+        }
+        // AccountIdMode Metric
+        if(!empty($providerArgs[self::ACCOUNT_ID_ENDPOINT_MODE_PARAM])) {
+            $command->getMetricsBuilder()->identifyMetricByValueAndAppend(
+                'account_id_endpoint_mode',
+                $providerArgs[self::ACCOUNT_ID_ENDPOINT_MODE_PARAM]
+            );
+        }
+
+        // AccountId Endpoint Metric
+        $command->getMetricsBuilder()->identifyMetricByValueAndAppend(
+            'account_id_endpoint',
+            $endpoint->getUrl()
+        );
     }
 }

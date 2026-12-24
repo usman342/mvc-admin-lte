@@ -3,6 +3,7 @@ namespace Aws\Credentials;
 
 use Aws\Exception\AwsException;
 use Aws\Exception\CredentialsException;
+use Aws\Exception\NonRecoverableCredentialsException;
 use Aws\Result;
 use Aws\Sts\StsClient;
 use GuzzleHttp\Promise;
@@ -15,6 +16,17 @@ class AssumeRoleWithWebIdentityCredentialProvider
 {
     const ERROR_MSG = "Missing required 'AssumeRoleWithWebIdentityCredentialProvider' configuration option: ";
     const ENV_RETRIES = 'AWS_METADATA_SERVICE_NUM_ATTEMPTS';
+
+    /**
+     * STS error codes for an expired web identity token. The token file may
+     * already hold a newer token, so the provider re-reads it and retries.
+     * STS sends `ExpiredTokenException` for this case, and the spec names it
+     * `ExpiredToken`, so both are listed.
+     */
+    private const RETRYABLE_STS_ERROR_CODES = [
+        'ExpiredToken',
+        'ExpiredTokenException',
+    ];
 
     /** @var string */
     private $tokenFile;
@@ -32,10 +44,8 @@ class AssumeRoleWithWebIdentityCredentialProvider
     private $retries;
 
     /** @var integer */
-    private $authenticationAttempts;
-
-    /** @var integer */
     private $tokenFileReadAttempts;
+
     /** @var string */
     private $source;
 
@@ -67,20 +77,19 @@ class AssumeRoleWithWebIdentityCredentialProvider
             throw new \InvalidArgumentException("'WebIdentityTokenFile' must be an absolute path.");
         }
 
-        $this->retries = (int) getenv(self::ENV_RETRIES) ?: (isset($config['retries']) ? $config['retries'] : 3);
-        $this->authenticationAttempts = 0;
+        $this->retries = (int) getenv(self::ENV_RETRIES) ?: ($config['retries'] ?? 3);
         $this->tokenFileReadAttempts = 0;
         $this->session = $config['SessionName']
             ?? 'aws-sdk-php-' . round(microtime(true) * 1000);
-        $region = $config['region'] ?? 'us-east-1';
+
         if (isset($config['client'])) {
             $this->client = $config['client'];
         } else {
-            $this->client = new StsClient([
-                'credentials' => false,
-                'region' => $region,
-                'version' => 'latest'
-            ]);
+            $region = $config['region']
+                ?? getEnv(CredentialProvider::ENV_REGION)
+                ?: null;
+
+            $this->client = self::createDefaultStsClient($region);
         }
 
         $this->source = $config['source']
@@ -97,6 +106,8 @@ class AssumeRoleWithWebIdentityCredentialProvider
         return Promise\Coroutine::of(function () {
             $client = $this->client;
             $result = null;
+            // Counted per call, so each refresh gets its own retries.
+            $stsRetries = 0;
             while ($result == null) {
                 try {
                     $token = @file_get_contents($this->tokenFile);
@@ -137,28 +148,44 @@ class AssumeRoleWithWebIdentityCredentialProvider
                 try {
                     $result = $client->assumeRoleWithWebIdentity($assumeParams);
                 } catch (AwsException $e) {
-                    if ($e->getAwsErrorCode() == 'InvalidIdentityToken') {
-                        if ($this->authenticationAttempts < $this->retries) {
-                            sleep((int) pow(1.2, $this->authenticationAttempts));
-                        } else {
-                            throw new CredentialsException(
-                                "InvalidIdentityToken, retries exhausted"
-                            );
-                        }
-                    } else {
-                        throw new CredentialsException(
-                            "Error assuming role from web identity credentials",
+                    // The token file may have been rotated since it was read.
+                    $isRetryable = in_array(
+                        $e->getAwsErrorCode(),
+                        self::RETRYABLE_STS_ERROR_CODES,
+                        true
+                    );
+                    if ($isRetryable && $stsRetries < $this->retries) {
+                        sleep((int) pow(1.2, $stsRetries));
+                        $stsRetries++;
+                        continue;
+                    }
+
+                    $isNonRecoverable = in_array(
+                        $e->getAwsErrorCode(),
+                        NonRecoverableCredentialsException::STS_NON_RECOVERABLE_ERROR_CODES,
+                        true
+                    );
+                    if ($isNonRecoverable) {
+                        throw new NonRecoverableCredentialsException(
+                            "Error assuming role from web identity credentials: "
+                            . $e->getMessage(),
                             0,
                             $e
                         );
                     }
+
+                    throw new CredentialsException(
+                        "Error assuming role from web identity credentials: "
+                        . $e->getMessage(),
+                        0,
+                        $e
+                    );
                 } catch (\Exception $e) {
                     throw new CredentialsException(
                         "Error retrieving web identity credentials: " . $e->getMessage()
                         . " (" . $e->getCode() . ")"
                     );
                 }
-                $this->authenticationAttempts++;
             }
 
             yield $this->client->createCredentials(
@@ -166,5 +193,34 @@ class AssumeRoleWithWebIdentityCredentialProvider
                 $this->source
             );
         });
+    }
+
+    /**
+     * @internal
+     */
+    public static function createDefaultStsClient(
+        ?string $region
+    ): StsClient
+    {
+        if (empty($region)) {
+            $region = CredentialProvider::FALLBACK_REGION;
+            trigger_error(
+                'NOTICE: STS client created without explicit `region` configuration.' . PHP_EOL
+                . "Defaulting to {$region}. This fallback behavior may be removed." . PHP_EOL
+                . 'To avoid potential disruptions, configure a region using one of the following methods:' . PHP_EOL
+                . '(1) Pass `region` in the `$config` array when calling the provider,' . PHP_EOL
+                . '(2) Set the `AWS_REGION` environment variable.' . PHP_EOL
+                . 'OR provide an STS client in the `$config` array when creating the provider as `client`.' . PHP_EOL
+                . 'See: https://docs.aws.amazon.com/sdk-for-php/v3/developer-guide/assume-role-with-web-identity-provider.html'
+                . PHP_EOL,
+                E_USER_NOTICE
+            );
+        }
+
+        return new StsClient([
+            'credentials' => false,
+            'region' => $region,
+            'http' => CredentialsUtils::withSourceClientTimeouts(),
+        ]);
     }
 }

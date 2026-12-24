@@ -4,6 +4,7 @@ namespace Aws;
 use Aws\Api\Parser\Exception\ParserException;
 use Aws\Exception\AwsException;
 use GuzzleHttp\Promise;
+use GuzzleHttp\Promise\RejectedPromise;
 use Psr\Http\Message\RequestInterface;
 use Psr\Http\Message\ResponseInterface;
 
@@ -77,7 +78,7 @@ class WrappedHttpHandler
         if ($this->collectStats || !empty($options['collect_stats'])) {
             $options['http_stats_receiver'] = static function (
                 array $transferStats
-            ) use (&$stats) {
+            ) use (&$stats): void {
                 $stats = $transferStats;
             };
         } elseif (isset($options['http_stats_receiver'])) {
@@ -92,7 +93,7 @@ class WrappedHttpHandler
                 ) use ($command, $request, &$stats) {
                     return $this->parseResponse($command, $request, $res, $stats);
                 },
-                function ($err) use ($request, $command, &$stats) {
+                function ($err) use ($request, $command, &$stats): RejectedPromise {
                     if (is_array($err)) {
                         $err = $this->parseError(
                             $err,
@@ -107,11 +108,6 @@ class WrappedHttpHandler
     }
 
     /**
-     * @param CommandInterface  $command
-     * @param RequestInterface  $request
-     * @param ResponseInterface $response
-     * @param array             $stats
-     *
      * @return ResultInterface
      */
     private function parseResponse(
@@ -166,10 +162,17 @@ class WrappedHttpHandler
             throw new \RuntimeException('The HTTP handler was rejected without an "exception" key value pair.');
         }
 
-        $serviceError = "AWS HTTP error: " . $err['exception']->getMessage();
+        $serviceError = "AWS HTTP error:\n";
 
-        if (!isset($err['response'])) {
-            $parts = ['response' => null];
+        // A 2xx status on a rejected promise means the transport failed
+        // mid-body after a success response was received; there is no error
+        // document to parse, and parsing one would buffer the entire partial
+        // body into memory.
+        if (!isset($err['response'])
+            || $err['response']->getStatusCode() < 300
+        ) {
+            $parts = ['response' => $err['response'] ?? null];
+            $serviceError .= $err['exception']->getMessage();
         } else {
             try {
                 $parts = call_user_func(
@@ -177,8 +180,9 @@ class WrappedHttpHandler
                     $err['response'],
                     $command
                 );
-                $serviceError .= " {$parts['code']} ({$parts['type']}): "
-                    . "{$parts['message']} - " . $err['response']->getBody();
+
+                $serviceError .= "{$parts['code']} ({$parts['type']}): "
+                    . "{$parts['message']}";
             } catch (ParserException $e) {
                 $parts = [];
                 $serviceError .= ' Unable to parse error information from '

@@ -24,7 +24,6 @@ class MockHandler implements \Countable
      * {@see AwsException} objects that acts as a queue of results or
      * exceptions to return each time the handler is invoked.
      *
-     * @param array    $resultOrQueue
      * @param callable $onFulfilled Callback to invoke when the return value is fulfilled.
      * @param callable $onRejected  Callback to invoke when the return value is rejected.
      */
@@ -118,7 +117,7 @@ class MockHandler implements \Countable
     /**
      * Get the last received request.
      *
-     * @return RequestInterface
+     * @return RequestInterface|null
      */
     public function getLastRequest()
     {

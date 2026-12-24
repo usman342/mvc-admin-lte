@@ -6,9 +6,14 @@ use Aws\ResultInterface;
 
 trait RetryHelperTrait
 {
-    private function addRetryHeader($request, $retries, $delayBy)
+    private function addRetryHeader($request, $retries, $maxAttempts = null)
     {
-        return $request->withHeader('aws-sdk-retry', "{$retries}/{$delayBy}");
+        $header = ['attempt=' . ($retries + 1)];
+        if ($maxAttempts !== null) {
+            $header[] = 'max=' . $maxAttempts;
+        }
+
+        return $request->withHeader('amz-sdk-request', implode('; ', $header));
     }
 
 
@@ -32,9 +37,7 @@ trait RetryHelperTrait
             $resultStats = $value->getTransferInfo();
             $stats['http'] []= $resultStats;
         } elseif ($value instanceof ResultInterface) {
-            $resultStats = isset($value['@metadata']['transferStats']['http'][0])
-                ? $value['@metadata']['transferStats']['http'][0]
-                : [];
+            $resultStats = $value['@metadata']['transferStats']['http'][0] ?? [];
             $stats['http'] []= $resultStats;
         }
     }

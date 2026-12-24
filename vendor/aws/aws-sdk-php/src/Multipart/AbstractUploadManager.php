@@ -49,16 +49,21 @@ abstract class AbstractUploadManager implements Promise\PromisorInterface
     /** @var UploadState State used to manage the upload. */
     protected $state;
 
-    /**
-     * @param Client $client
-     * @param array  $config
-     */
+    /** @var bool Configuration used to indicate if upload progress will be displayed. */
+    protected $displayProgress;
+
     public function __construct(Client $client, array $config = [])
     {
         $this->client = $client;
         $this->info = $this->loadUploadWorkflowInfo();
         $this->config = $config + self::$defaultConfig;
         $this->state = $this->determineState();
+
+        if (isset($config['display_progress'])
+            && is_bool($config['display_progress'])
+        ) {
+            $this->displayProgress = $config['display_progress'];
+        }
     }
 
     /**
@@ -85,8 +90,6 @@ abstract class AbstractUploadManager implements Promise\PromisorInterface
 
     /**
      * Upload the source asynchronously using multipart upload operations.
-     *
-     * @return PromiseInterface
      */
     public function promise(): PromiseInterface
     {
@@ -192,9 +195,6 @@ abstract class AbstractUploadManager implements Promise\PromisorInterface
     /**
      * Uses information from the Command and Result to determine which part was
      * uploaded and mark it as uploaded in the upload's state.
-     *
-     * @param CommandInterface $command
-     * @param ResultInterface  $result
      */
     abstract protected function handleResult(
         CommandInterface $command,
@@ -231,14 +231,14 @@ abstract class AbstractUploadManager implements Promise\PromisorInterface
         $id = [$required['upload_id'] => null];
         unset($required['upload_id']);
         foreach ($required as $key => $param) {
-            if (!$this->config[$key]) {
+            if (!isset($this->config[$key]) || $this->config[$key] === '') {
                 throw new IAE('You must provide a value for "' . $key . '" in '
                     . 'your config for the MultipartUploader for '
                     . $this->client->getApi()->getServiceFullName() . '.');
             }
             $id[$param] = $this->config[$key];
         }
-        $state = new UploadState($id);
+        $state = new UploadState($id, $this->config);
         $state->setPartSize($this->determinePartSize());
 
         return $state;
@@ -290,11 +290,11 @@ abstract class AbstractUploadManager implements Promise\PromisorInterface
                 ?RequestInterface $request = null
             ) use ($handler, &$errors) {
                 return $handler($command, $request)->then(
-                    function (ResultInterface $result) use ($command) {
+                    function (ResultInterface $result) use ($command): ResultInterface {
                         $this->handleResult($command, $result);
                         return $result;
                     },
-                    function (AwsException $e) use (&$errors) {
+                    function (AwsException $e) use (&$errors): Result {
                         $errors[$e->getCommand()[$this->info['part_num']]] = $e;
                         return new Result();
                     }
@@ -310,8 +310,6 @@ abstract class AbstractUploadManager implements Promise\PromisorInterface
      * with others to form the complete parameters of a  command. This can
      * include the Body parameter, which is a limited stream (i.e., a Stream
      * object, decorated with a LimitStream).
-     *
-     * @param callable $resultHandler
      *
      * @return \Generator
      */
