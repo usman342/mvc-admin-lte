@@ -54,6 +54,19 @@ class Command implements CommandInterface
         $this->handlerList = clone $this->handlerList;
     }
 
+    /**
+     * Returns concise command details for debugging.
+     *
+     * @return array{name: string, data: array}
+     */
+    public function __debugInfo(): array
+    {
+        return [
+            'name' => $this->name,
+            'data' => $this->data,
+        ];
+    }
+
     public function getName()
     {
         return $this->name;
@@ -72,8 +85,6 @@ class Command implements CommandInterface
     /**
      * For overriding auth schemes on a per endpoint basis when using
      * EndpointV2 provider. Intended for internal use only.
-     *
-     * @param array $authSchemes
      *
      * @deprecated In favor of using the @context property bag.
      *             Auth Schemes are now accessible via the `signature_version` key
@@ -124,8 +135,6 @@ class Command implements CommandInterface
      * Returns the metrics builder instance tied up to this command.
      *
      * @internal
-     *
-     * @return MetricsBuilder
      */
     public function getMetricsBuilder(): MetricsBuilder
     {

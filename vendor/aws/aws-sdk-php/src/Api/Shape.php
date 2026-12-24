@@ -9,9 +9,6 @@ class Shape extends AbstractModel
     /**
      * Get a concrete shape for the given definition.
      *
-     * @param array    $definition
-     * @param ShapeMap $shapeMap
-     *
      * @return mixed
      * @throws \RuntimeException if the type is invalid
      */
@@ -72,6 +69,8 @@ class Shape extends AbstractModel
      */
     public function getContextParam()
     {
-        return $this->contextParam;
+        // Read the live definition so direct mutation or removal of
+        // contextParam is reflected without a separate cached copy.
+        return $this->definition['contextParam'] ?? null;
     }
 }

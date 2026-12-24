@@ -4,12 +4,12 @@
   "type": "project",
   "license": "MIT",
   "require": {
-    "php": "^8.2",
+    "php": "^8.3",
     "pecee/simple-router": "^5.4",
-    "vlucas/phpdotenv": "^5.6",
-    "tamtamchik/simple-flash": "^3.0",
+    "vlucas/phpdotenv": "^5.8",
+    "tamtamchik/simple-flash": "^4.0",
     "rakit/validation": "^1.4",
-    "aws/aws-sdk-php": "^3.328",
+    "aws/aws-sdk-php": "^3.415",
     "thingengineer/mysqli-database-class": "dev-master"
   },
   "autoload": {
@@ -22,5 +22,10 @@
       "name": "Muhammad Usman",
       "email": "usman34226@gmail.com"
     }
-  ]
+  ],
+  "config": {
+    "platform": {
+      "php": "8.3.0"
+    }
+  }
 }

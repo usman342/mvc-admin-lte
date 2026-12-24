@@ -68,8 +68,6 @@ class DecodingEventStreamIterator implements Iterator
 
     /**
      * DecodingEventStreamIterator constructor.
-     *
-     * @param StreamInterface $stream
      */
     public function __construct(StreamInterface $stream)
     {
@@ -248,7 +246,7 @@ class DecodingEventStreamIterator implements Iterator
     private function uintToInt($val, $size)
     {
         $signedCap = pow(2, $size - 1);
-        if ($val > $signedCap) {
+        if ($size < 64 && $val >= $signedCap) {
             $val -= (2 * $signedCap);
         }
         return $val;
@@ -300,10 +298,6 @@ class DecodingEventStreamIterator implements Iterator
 
     private function unpackInt64($bytes)
     {
-        if (version_compare(PHP_VERSION, '5.6.3', '<')) {
-            $d = unpack('N2', $bytes);
-            return [1 => $d[1] << 32 | $d[2]];
-        }
         return unpack('J', $bytes);
     }
 
@@ -331,7 +325,7 @@ class DecodingEventStreamIterator implements Iterator
     {
         list($val, $bytes) = $this->decodeInt64();
         return [
-            DateTimeResult::createFromFormat('U.u', $val / 1000),
+            DateTimeResult::createFromFormat('U.u', sprintf('%.6F', $val / 1000)),
             $bytes
         ];
     }

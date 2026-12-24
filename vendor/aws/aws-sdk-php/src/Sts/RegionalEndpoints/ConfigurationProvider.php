@@ -45,7 +45,7 @@ use GuzzleHttp\Promise\PromiseInterface;
 class ConfigurationProvider extends AbstractConfigurationProvider
     implements ConfigurationProviderInterface
 {
-    const DEFAULT_ENDPOINTS_TYPE = 'legacy';
+    const DEFAULT_ENDPOINTS_TYPE = 'regional';
     const ENV_ENDPOINTS_TYPE = 'AWS_STS_REGIONAL_ENDPOINTS';
     const ENV_PROFILE = 'AWS_PROFILE';
     const INI_ENDPOINTS_TYPE = 'sts_regional_endpoints';
@@ -65,8 +65,6 @@ class ConfigurationProvider extends AbstractConfigurationProvider
      *
      * This provider is automatically wrapped in a memoize function that caches
      * previously provided config options.
-     *
-     * @param array $config
      *
      * @return callable
      */
@@ -122,7 +120,7 @@ class ConfigurationProvider extends AbstractConfigurationProvider
      */
     public static function fallback()
     {
-        return function () {
+        return function (): PromiseInterface {
             return Promise\Create::promiseFor(
                 new Configuration(self::DEFAULT_ENDPOINTS_TYPE, true)
             );

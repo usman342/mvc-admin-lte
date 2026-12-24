@@ -67,6 +67,27 @@ class StructureShape extends Shape
         return $members[$name];
     }
 
+    /**
+     * Used to look up the shape's original definition.
+     * ShapeMap::resolve() merges properties from both
+     * member and target shape definitions, causing certain
+     * properties like `locationName` to be overwritten.
+     *
+     * @internal This method is for internal use only and should not be used
+     * by external code. It may be changed or removed without notice.
+     */
+    public function getShapeMap(): ShapeMap
+    {
+        return $this->shapeMap;
+    }
+
+    /**
+     * Used to look up a shape's original definition.
+     */
+    public function getOriginalDefinition(string $name): ?array
+    {
+        return $this->shapeMap[$name] ?? null;
+    }
 
     private function generateMembersHash()
     {
@@ -75,5 +96,13 @@ class StructureShape extends Shape
         foreach ($this->definition['members'] as $name => $definition) {
             $this->members[$name] = $this->shapeFor($definition);
         }
+    }
+
+    /**
+     * @return void
+     */
+    protected function clearResolvedModelCache()
+    {
+        $this->members = null;
     }
 }

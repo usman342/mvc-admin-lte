@@ -28,12 +28,6 @@ class UserAgentMiddleware
         'getMetrics'
     ];
 
-    static $metricsFnList = [
-        'appendEndpointMetric',
-        'appendAccountIdModeMetric',
-        'appendRetryConfigMetric',
-    ];
-
     /** @var callable  */
     private $nextHandler;
 
@@ -45,24 +39,16 @@ class UserAgentMiddleware
 
     /**
      * Returns a middleware wrapper function.
-     *
-     * @param array $args
-     *
-     * @return Closure
      */
     public static function wrap(
         array $args
     ) : Closure
     {
-        return function (callable $handler) use ($args) {
+        return function (callable $handler) use ($args): self {
             return new self($handler, $args);
         };
     }
 
-    /**
-     * @param callable $nextHandler
-     * @param array $args
-     */
     public function __construct(callable $nextHandler, array $args=[])
     {
         $this->nextHandler = $nextHandler;
@@ -72,9 +58,6 @@ class UserAgentMiddleware
     /**
      * When invoked, its injects the user agent header into the
      * request headers.
-     *
-     * @param CommandInterface $command
-     * @param RequestInterface $request
      *
      * @return mixed
      */
@@ -90,10 +73,6 @@ class UserAgentMiddleware
     /**
      * Builds the user agent header value, and injects it into the request
      * headers. Then, it returns the mutated request.
-     *
-     * @param RequestInterface $request
-     *
-     * @return RequestInterface
      */
     private function requestWithUserAgentHeader(RequestInterface $request): RequestInterface
     {
@@ -116,8 +95,6 @@ class UserAgentMiddleware
 
     /**
      * Builds the different user agent values.
-     *
-     * @return array
      */
     private function buildUserAgentValue(): array
     {
@@ -134,8 +111,6 @@ class UserAgentMiddleware
 
     /**
      * Returns the user agent value for SDK version.
-     *
-     * @return string
      */
     private function getSdkVersion(): string
     {
@@ -144,8 +119,6 @@ class UserAgentMiddleware
 
     /**
      * Returns the user agent value for the agent version.
-     *
-     * @return string
      */
     private function getUserAgentVersion(): string
     {
@@ -155,8 +128,6 @@ class UserAgentMiddleware
     /**
      * Returns the user agent value for the hhvm version, but just
      * when it is defined.
-     *
-     * @return string
      */
     private function getHhvmVersion(): string
     {
@@ -169,8 +140,6 @@ class UserAgentMiddleware
 
     /**
      * Returns the user agent value for the os version.
-     *
-     * @return string
      */
     private function getOsName(): string
     {
@@ -178,7 +147,11 @@ class UserAgentMiddleware
         if (function_exists('php_uname')
             && !in_array('php_uname', $disabledFunctions, true)
         ) {
-            $osName = "OS/" . php_uname('s') . '#' . php_uname('r');
+            // Replace spaces with underscores to prevent breaking the user agent format
+            $os = str_replace(' ', '_', php_uname('s'));
+            $release = php_uname('r');
+            $osName = "OS/{$os}#{$release}";
+
             if (!empty($osName)) {
                 return $osName;
             }
@@ -189,8 +162,6 @@ class UserAgentMiddleware
 
     /**
      * Returns the user agent value for the php language used.
-     *
-     * @return string
      */
     private function getLangVersion(): string
     {
@@ -199,8 +170,6 @@ class UserAgentMiddleware
 
     /**
      * Returns the user agent value for the execution env.
-     *
-     * @return string
      */
     private function getExecEnv(): string
     {
@@ -214,8 +183,6 @@ class UserAgentMiddleware
     /**
      * Returns the user agent value for endpoint discovery as cfg.
      * This feature is deprecated.
-     *
-     * @return string
      */
     private function getEndpointDiscovery(): string
     {
@@ -239,8 +206,6 @@ class UserAgentMiddleware
     /**
      * Returns the user agent value for app id, but just when an
      * app id was provided as a client argument.
-     *
-     * @return string
      */
     private function getAppId(): string
     {
@@ -253,86 +218,17 @@ class UserAgentMiddleware
 
     /**
      * Returns the user agent value for metrics.
-     *
-     * @return string
      */
     private function getMetrics(): string
     {
-        foreach (self::$metricsFnList as $fn) {
-            $this->{$fn}();
-        }
-
+        // Resolve first metrics related to client arguments.
+        $this->metricsBuilder->resolveAndAppendFromArgs($this->args);
+        // Build the metrics.
         $metricsEncoded = $this->metricsBuilder->build();
         if (empty($metricsEncoded)) {
             return "";
         }
 
         return "m/" . $metricsEncoded;
-    }
-
-    /**
-     * Appends the endpoint metric into the metrics builder,
-     * just if a custom endpoint was provided at client construction.
-     */
-    private function appendEndpointMetric(): void
-    {
-        if (!empty($this->args['endpoint_override'])) {
-            $this->metricsBuilder->append(MetricsBuilder::ENDPOINT_OVERRIDE);
-        }
-    }
-
-    /**
-     * Appends the account id endpoint mode metric into the metrics builder,
-     * based on the account id endpoint mode provide as client argument.
-     */
-    private function appendAccountIdModeMetric(): void
-    {
-        $accountIdMode = $this->args['account_id_endpoint_mode'] ?? null;
-        if ($accountIdMode === null) {
-            return;
-        }
-
-        if ($accountIdMode === 'preferred') {
-            $this->metricsBuilder->append(MetricsBuilder::ACCOUNT_ID_MODE_PREFERRED);
-        } elseif ($accountIdMode === 'disabled') {
-            $this->metricsBuilder->append(MetricsBuilder::ACCOUNT_ID_MODE_DISABLED);
-        } elseif ($accountIdMode === 'required') {
-            $this->metricsBuilder->append(MetricsBuilder::ACCOUNT_ID_MODE_REQUIRED);
-        }
-    }
-
-    /**
-     * Appends the retry mode metric into the metrics builder,
-     * based on the resolved retry config mode.
-     */
-    private function appendRetryConfigMetric(): void
-    {
-        $retries = $this->args['retries'] ?? null;
-        if ($retries === null) {
-            return;
-        }
-
-        $retryMode = '';
-        if ($retries instanceof \Aws\Retry\Configuration) {
-            $retryMode = $retries->getMode();
-        } elseif (is_array($retries)
-            && isset($retries["mode"])
-        ) {
-            $retryMode = $retries["mode"];
-        }
-
-        if ($retryMode === 'legacy') {
-            $this->metricsBuilder->append(
-                MetricsBuilder::RETRY_MODE_LEGACY
-            );
-        } elseif ($retryMode === 'standard') {
-            $this->metricsBuilder->append(
-                MetricsBuilder::RETRY_MODE_STANDARD
-            );
-        } elseif ($retryMode === 'adaptive') {
-            $this->metricsBuilder->append(
-                MetricsBuilder::RETRY_MODE_ADAPTIVE
-            );
-        }
     }
 }

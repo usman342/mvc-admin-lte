@@ -10,7 +10,6 @@ use Aws\Api\Service;
  */
 class InputValidationMiddleware
 {
-
     /** @var callable */
     private $nextHandler;
 
@@ -23,7 +22,6 @@ class InputValidationMiddleware
     /**
      * Create a middleware wrapper function.
      *
-     * @param Service $service
      * @param array $mandatoryAttributeList
      * @return callable     */
     public static function wrap(Service $service, $mandatoryAttributeList) {
@@ -34,7 +32,7 @@ class InputValidationMiddleware
                 "The mandatory attribute list must be an array of strings"
             );
         }
-        return function (callable $handler) use ($service, $mandatoryAttributeList) {
+        return function (callable $handler) use ($service, $mandatoryAttributeList): self {
             return new self($handler, $service, $mandatoryAttributeList);
         };
     }
@@ -58,7 +56,7 @@ class InputValidationMiddleware
                 if (!empty($input['required'])) {
                     foreach ($input['required'] as $key => $member) {
                         if (in_array($member, $this->mandatoryAttributeList)) {
-                            $argument = is_string($cmd[$member]) ?  trim($cmd[$member]) : $cmd[$member];
+                            $argument = is_string($cmd[$member]) ? trim($cmd[$member]) : $cmd[$member];
                             if ($argument === '' || $argument === null) {
                                 $commandName = $cmd->getName();
                                 throw new \InvalidArgumentException(
