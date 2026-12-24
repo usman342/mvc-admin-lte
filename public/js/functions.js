@@ -8,10 +8,12 @@ function getUri() {
 
 function dataTable() {
   $("#example1").DataTable({
-    "responsive": true, "lengthChange": true, "autoWidth": false,
-    "iDisplayLength": 100,
+    "responsive": true, "autoWidth": false,
+    "pageLength": 100,
     "order": [[0, "desc"]],
-    "buttons": ["copy", "csv", "excel", "pdf", "print", "colvis"]
-  }).buttons().container().appendTo('#example1_wrapper .col-md-6:eq(0)');
+    "layout": {
+      "topStart": ["pageLength", { "buttons": ["copy", "csv", "excel", "pdf", "print", "colvis"] }]
+    }
+  });
 }
 dataTable();

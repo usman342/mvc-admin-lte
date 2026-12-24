@@ -1,27 +1,29 @@
 <!-- Main Sidebar Container -->
-<aside class="main-sidebar sidebar-dark-primary elevation-4">
+<aside class="app-sidebar bg-body-secondary shadow" data-bs-theme="dark">
   <!-- Brand Logo -->
-  <a href="/" class="brand-link">
-    <img src="/public/dist/img/AdminLTELogo.png" alt="AdminLTE Logo" class="brand-image img-circle elevation-3" style="opacity: .8">
-    <span class="brand-text font-weight-light">{{ $_ENV['WEBSITE_TITLE'] }}</span>
-  </a>
+  <div class="sidebar-brand">
+    <a href="/" class="brand-link">
+      <img src="/public/dist/img/AdminLTELogo.png" alt="AdminLTE Logo" class="brand-image opacity-75 shadow">
+      <span class="brand-text fw-light">{{ $_ENV['WEBSITE_TITLE'] }}</span>
+    </a>
+  </div>
   <!-- Sidebar -->
-  <div class="sidebar">
+  <div class="sidebar-wrapper">
     <!-- Sidebar Menu -->
-    <nav class="mt-2">
-      <ul class="nav nav-pills nav-sidebar flex-column" data-widget="treeview" role="menu" data-accordion="false">
-        <li class="nav-item {{ url()->contains('conversions') ? 'menu-is-opening menu-open' : '' }}">
+    <nav class="mt-2" aria-label="Main navigation">
+      <ul class="nav sidebar-menu flex-column" data-lte-toggle="treeview" data-accordion="false">
+        <li class="nav-item {{ url()->contains('conversions') ? 'menu-open' : '' }}">
           <a href="#" class="nav-link {{ url()->contains('conversions') ? 'active' : '' }}">
-            <i class="nav-icon fas fa-copy"></i>
+            <i class="nav-icon bi bi-copy"></i>
             <p>
               -
-              <i class="fas fa-angle-left right"></i>
+              <i class="nav-arrow bi bi-chevron-right"></i>
             </p>
           </a>
-        </li>  
+        </li>
       </ul>
     </nav>
-  <!-- /.sidebar-menu -->
+    <!-- /.sidebar-menu -->
   </div>
-<!-- /.sidebar -->
+  <!-- /.sidebar -->
 </aside>
